@@ -1,13 +1,23 @@
-import { getGreeting } from '../support/app.po';
-
-describe('tester', () => {
+describe('autosizing inputs', () => {
   beforeEach(() => cy.visit('/'));
 
-  it('should display welcome message', () => {
-    // Custom command example, see `../support/commands.ts` file
-    cy.login('my-email@something.com', 'myPassword');
-
-    // Function helper example, see `../support/app.po.ts` file
-    getGreeting().contains('Welcome tester');
-  });
+  for (const selector of ['input[autoSizeInput]', 'input[cdkInputAutosize]']) {
+    it(`grows and shrinks ${selector} in the browser`, () => {
+      cy.get(selector).first().as('field').type('i');
+      cy.get<HTMLInputElement>('@field').then(($field) => {
+        const narrow = $field[0].getBoundingClientRect().width;
+        cy.get('@field').type('WWWWWWWW');
+        cy.get<HTMLInputElement>('@field').should(($wide) => {
+          expect($wide[0].getBoundingClientRect().width).to.be.greaterThan(
+            narrow
+          );
+        });
+        cy.get('@field').clear();
+        cy.get('@field').type('i');
+        cy.get<HTMLInputElement>('@field').should(($narrow) => {
+          expect($narrow[0].getBoundingClientRect().width).to.equal(narrow);
+        });
+      });
+    });
+  }
 });

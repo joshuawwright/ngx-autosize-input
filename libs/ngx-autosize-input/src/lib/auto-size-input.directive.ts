@@ -1,20 +1,18 @@
 import {
-  AfterViewInit,
+  afterEveryRender,
+  computed,
+  DestroyRef,
   Directive,
   ElementRef,
-  HostListener,
-  Inject,
-  Input,
-  OnDestroy,
-  Optional,
+  inject,
+  input,
   Renderer2,
+  signal,
 } from '@angular/core';
-import { NgControl, NgModel } from '@angular/forms';
-import { Subject } from 'rxjs';
-import { takeUntil, tap } from 'rxjs/operators';
+import { AbstractControl, NgControl } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import {
   AUTO_SIZE_INPUT_OPTIONS,
-  AutoSizeInputOptions,
   DEFAULT_AUTO_SIZE_INPUT_OPTIONS,
 } from './auto-size-input.options';
 import { Border } from './border';
@@ -22,218 +20,112 @@ import { Padding } from './padding';
 
 @Directive({
   selector: '[autoSizeInput]',
+  host: { '(input)': 'onInput()' },
 })
-export class AutoSizeInputDirective implements AfterViewInit, OnDestroy {
-  @Input() extraWidth: number;
-  @Input() includeBorders: boolean;
-  @Input() includePadding: boolean;
-  @Input() includePlaceholder: boolean;
-  @Input() maxWidth: number;
-  @Input() minWidth: number;
-  @Input() setParentWidth: boolean;
-  @Input() usePlaceHolderWhenEmpty: boolean;
-  @Input() useValueProperty = false;
-  private destroyed$ = new Subject<void>();
+export class AutoSizeInputDirective {
+  readonly options =
+    inject(AUTO_SIZE_INPUT_OPTIONS, { optional: true }) ?? undefined;
+  private readonly defaults = this.options ?? DEFAULT_AUTO_SIZE_INPUT_OPTIONS;
 
-  constructor(
-    // eslint-disable-next-line @angular-eslint/prefer-inject
-    private element: ElementRef,
-    // eslint-disable-next-line @angular-eslint/prefer-inject
-    private renderer: Renderer2,
-    // eslint-disable-next-line @angular-eslint/prefer-inject
-    @Optional() private ngModel?: NgModel,
-    // eslint-disable-next-line @angular-eslint/prefer-inject
-    @Optional() private ngControl?: NgControl,
-    // eslint-disable-next-line @angular-eslint/prefer-inject
-    @Optional()
-    @Inject(AUTO_SIZE_INPUT_OPTIONS)
-    readonly options?: AutoSizeInputOptions
-  ) {
-    const defaultOptions = this.options || DEFAULT_AUTO_SIZE_INPUT_OPTIONS;
-    this.extraWidth = defaultOptions.extraWidth;
-    this.includeBorders = defaultOptions.includeBorders;
-    this.includePadding = defaultOptions.includePadding;
-    this.includePlaceholder = defaultOptions.includePlaceholder;
-    this.maxWidth = defaultOptions.maxWidth;
-    this.minWidth = defaultOptions.minWidth;
-    this.setParentWidth = defaultOptions.setParentWidth;
-    this.usePlaceHolderWhenEmpty = defaultOptions.usePlaceHolderWhenEmpty;
-  }
+  readonly extraWidth = input(this.defaults.extraWidth);
+  readonly includeBorders = input(this.defaults.includeBorders);
+  readonly includePadding = input(this.defaults.includePadding);
+  readonly includePlaceholder = input(this.defaults.includePlaceholder);
+  readonly maxWidth = input(this.defaults.maxWidth);
+  readonly minWidth = input(this.defaults.minWidth);
+  readonly setParentWidth = input(this.defaults.setParentWidth);
+  readonly usePlaceHolderWhenEmpty = input(
+    this.defaults.usePlaceHolderWhenEmpty
+  );
+  readonly useValueProperty = input(false);
 
-  private get borderWidth(): number {
-    return this.includeBorders
-      ? this.sumStylePropertyWidths(Border.left, Border.right)
-      : 0;
-  }
+  private readonly element =
+    inject<ElementRef<HTMLInputElement>>(ElementRef).nativeElement;
+  private readonly renderer = inject(Renderer2);
+  private readonly ngControl = inject(NgControl, { optional: true });
+  private control: AbstractControl | null = null;
+  private subscription?: Subscription;
 
-  private get paddingWidth(): number {
-    return this.includePadding
-      ? this.sumStylePropertyWidths(Padding.left, Padding.right)
-      : 0;
-  }
+  private readonly value = signal('');
+  private readonly placeholder = signal('');
+  private readonly font = signal('');
+  private readonly letterSpacing = signal('');
+  private readonly boxWidth = signal(0);
 
-  private get style() {
-    return getComputedStyle(this.element.nativeElement, '');
-  }
+  private readonly context = computed(() =>
+    this.element.ownerDocument.createElement('canvas').getContext('2d')
+  );
+  private readonly valueWidth = computed(() => this.measureText(this.value()));
+  private readonly placeholderWidth = computed(() =>
+    this.measureText(this.placeholder())
+  );
+  private readonly width = computed(() => {
+    const extra = this.extraWidth() + this.boxWidth();
+    const width = this.valueWidth() + extra;
+    if (this.minWidth() > 0 && width < this.minWidth()) return this.minWidth();
+    if (this.maxWidth() > 0 && width > this.maxWidth()) return this.maxWidth();
 
-  private get placeholder() {
-    return this.element.nativeElement.placeholder;
-  }
-
-  private get value() {
-    return this.element.nativeElement.value;
-  }
-
-  private get inputWidthIsLessThanMinimum(): boolean {
-    return this.minWidth > 0 && this.minWidth > this.inputTextWidth;
-  }
-
-  private get inputWidthIsGreaterThanMaximum(): boolean {
-    return this.maxWidth > 0 && this.maxWidth < this.inputTextWidth;
-  }
-
-  private get inputTextWidth(): number {
-    return (
-      this.getTextWidth(this.input) +
-      this.extraWidth +
-      this.borderWidth +
-      this.paddingWidth
-    );
-  }
-
-  private get usePlaceholder(): boolean {
-    return (
-      this.includePlaceholder &&
-      this.hasPlaceholder &&
-      this.placeHolderWidthGreaterThanInputWidth &&
-      (this.inputIsEmpty || !this.usePlaceHolderWhenEmpty)
-    );
-  }
-
-  private get placeHolderWidthGreaterThanInputWidth() {
-    const placeHolderWidth = this.getTextWidth(this.placeholder);
-    const inputWidth = this.getTextWidth(this.input);
-
-    return placeHolderWidth > inputWidth;
-  }
-
-  private get inputIsEmpty() {
-    return this.input.length === 0;
-  }
-
-  private get hasPlaceholder() {
-    return this.placeholder.length > 0;
-  }
-
-  private get input(): string {
-    let value = '';
-    if (this.useValueProperty) {
-      value = this.value;
-    } else if (this.ngModel) {
-      value = this.ngModel.value;
-    } else if (this.ngControl) {
-      value = this.ngControl.value;
+    if (
+      this.includePlaceholder() &&
+      this.placeholder() &&
+      (!this.value() || !this.usePlaceHolderWhenEmpty())
+    ) {
+      return Math.max(width, this.placeholderWidth() + extra);
     }
-    return value || this.value || '';
-  }
-
-  private get nativeElement() {
-    return this.element.nativeElement;
-  }
-
-  private get textWidth() {
-    const text = this.usePlaceholder ? this.placeholder : this.input;
-    return (
-      this.borderWidth +
-      this.extraWidth +
-      this.getTextWidth(text) +
-      this.paddingWidth
-    );
-  }
-
-  ngAfterViewInit() {
-    this.updateWidthWhenModelChanges();
-    this.updateWidthWhenControlChanges();
-    this.updateWidth();
-  }
-
-  ngOnDestroy(): void {
-    this.destroyed$.next();
-    this.destroyed$.complete();
-  }
-
-  @HostListener('input')
-  onInput(): void {
-    if (!this.ngModel && !this.ngControl) {
-      this.updateWidth();
-    }
-  }
-
-  private setWidth(width: number): void {
-    const parent = this.renderer.parentNode(this.nativeElement);
-
-    if (this.setParentWidth) {
-      this.renderer.setStyle(parent, 'width', width + 'px');
-    } else {
-      this.renderer.setStyle(this.nativeElement, 'width', width + 'px');
-    }
-  }
-
-  private getTextWidth(value: string): number {
-    const element = this.renderer.createElement('canvas');
-    const context = element.getContext('2d');
-
-    const {
-      fontStyle,
-      fontVariant,
-      fontWeight,
-      fontSize,
-      fontFamily,
-      letterSpacing,
-    } = this.style;
-
-    // font string format: {normal, normal, 700, 20px, Roboto, "Helvetica Neue", sans-serif}
-    context.font = `${fontStyle} ${fontVariant} ${fontWeight} ${fontSize} ${fontFamily}`;
-    context.letterSpacing = letterSpacing;
-
-    const width = context.measureText(value).width;
-    element.remove();
     return width;
+  });
+
+  constructor() {
+    afterEveryRender(() => {
+      // FormControlDirective can receive a different control on a later render.
+      const control = this.ngControl?.control ?? null;
+      if (control !== this.control) {
+        this.subscription?.unsubscribe();
+        this.control = control;
+        this.subscription = control?.valueChanges.subscribe(() =>
+          this.resize()
+        );
+      }
+      this.resize();
+    });
+    inject(DestroyRef).onDestroy(() => this.subscription?.unsubscribe());
   }
 
-  private updateWidth(): void {
-    if (this.inputWidthIsLessThanMinimum) {
-      this.setWidth(this.minWidth);
-    } else if (this.inputWidthIsGreaterThanMaximum) {
-      this.setWidth(this.maxWidth);
-    } else {
-      this.setWidth(this.textWidth);
+  onInput(): void {
+    this.resize();
+  }
+
+  private resize(): void {
+    const element = this.element;
+    const value = this.useValueProperty() ? element.value : this.control?.value;
+    this.value.set(String(value || element.value || ''));
+    this.placeholder.set(element.placeholder);
+    const style = getComputedStyle(element);
+    this.font.set(
+      `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+    );
+    this.letterSpacing.set(style.letterSpacing);
+    const pixels = (property: string) =>
+      parseInt(style.getPropertyValue(property), 10) || 0;
+    const borders = this.includeBorders()
+      ? pixels(Border.left) + pixels(Border.right)
+      : 0;
+    const padding = this.includePadding()
+      ? pixels(Padding.left) + pixels(Padding.right)
+      : 0;
+    this.boxWidth.set(borders + padding);
+    const target = this.setParentWidth() ? element.parentElement : element;
+    const width = `${this.width()}px`;
+    if (target && target.style.width !== width) {
+      this.renderer.setStyle(target, 'width', width);
     }
   }
 
-  private updateWidthWhenControlChanges() {
-    return this.ngControl?.valueChanges
-      ?.pipe(
-        tap(() => this.updateWidth()),
-        takeUntil(this.destroyed$)
-      )
-      .subscribe();
-  }
-
-  private updateWidthWhenModelChanges() {
-    return this.ngModel?.valueChanges
-      ?.pipe(
-        tap(() => this.updateWidth()),
-        takeUntil(this.destroyed$)
-      )
-      .subscribe();
-  }
-
-  private sumStylePropertyWidths(...properties: Border[] | Padding[]): number {
-    return properties.reduce((sum, property) => {
-      const value: string = this.style.getPropertyValue(property);
-      const width: number = parseInt(value, 10);
-      return sum + width;
-    }, 0);
+  private measureText(text: string): number {
+    const context = this.context();
+    if (!context) return 0;
+    context.font = this.font();
+    context.letterSpacing = this.letterSpacing();
+    return context.measureText(text).width;
   }
 }
