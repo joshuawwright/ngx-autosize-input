@@ -1,4 +1,3 @@
-/* eslint-disable */
 export default {
   displayName: 'ngx-autosize-input',
   preset: '../../jest.preset.js',
