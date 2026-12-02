@@ -1,9 +1,11 @@
 import {
-  AfterViewInit,
+  afterEveryRender,
+  computed,
   Directive,
-  DoCheck,
   ElementRef,
-  Input,
+  inject,
+  input,
+  signal,
 } from '@angular/core';
 
 @Directive({
@@ -15,32 +17,35 @@ import {
     '(input)': '_resizeToFitContent()',
   },
 })
-export class CdkInputAutosizeDirective implements DoCheck, AfterViewInit {
-  @Input() cdkInputAutosizeMinWidth?: number;
-  @Input() cdkInputAutosizeMaxWidth?: number;
-  @Input() cdkInputAutosizeUsePlaceHolderOnlyWhenEmpty = true;
+export class CdkInputAutosizeDirective {
+  readonly cdkInputAutosizeMinWidth = input<number>();
+  readonly cdkInputAutosizeMaxWidth = input<number>();
+  readonly cdkInputAutosizeUsePlaceHolderOnlyWhenEmpty = input(true);
   protected _initialWidth = '0px';
 
-  constructor(
-    // eslint-disable-next-line @angular-eslint/prefer-inject
-    private _elementRef: ElementRef<HTMLInputElement>
-  ) {}
+  private readonly element =
+    inject<ElementRef<HTMLInputElement>>(ElementRef).nativeElement;
+  private readonly empty = signal(true);
+  private readonly inputWidth = signal(0);
+  private readonly placeholderWidth = signal(0);
+  private readonly width = computed(() => {
+    const measured = this.cdkInputAutosizeUsePlaceHolderOnlyWhenEmpty()
+      ? this.empty()
+        ? this.placeholderWidth()
+        : this.inputWidth()
+      : Math.max(this.inputWidth(), this.placeholderWidth());
+    const min = this.cdkInputAutosizeMinWidth() ?? -Infinity;
+    const max = this.cdkInputAutosizeMaxWidth() ?? Infinity;
+    return Math.min(Math.max(measured, min), max);
+  });
 
-  private get _inputElement() {
-    return this._elementRef.nativeElement as HTMLInputElement;
-  }
-
-  ngAfterViewInit() {
-    this._resizeToFitContent();
-  }
-
-  ngDoCheck() {
-    this._resizeToFitContent();
+  constructor() {
+    // Native value, placeholder and computed styles can change without an input event.
+    afterEveryRender(() => this._resizeToFitContent());
   }
 
   protected _createInputWithValue(value: string) {
-    const clone = this._inputElement.cloneNode(false) as HTMLTextAreaElement;
-
+    const clone = this.element.cloneNode(false) as HTMLInputElement;
     clone.value = value;
     clone.style.position = 'absolute';
     clone.style.border = 'none';
@@ -49,48 +54,28 @@ export class CdkInputAutosizeDirective implements DoCheck, AfterViewInit {
     clone.style.minWidth = '';
     clone.style.width = '0px';
     clone.style.maxWidth = '';
-
-    this._inputElement.parentNode?.appendChild(clone);
-
+    this.element.parentNode?.appendChild(clone);
     return clone;
   }
 
   protected _getWidths() {
-    const inputClone = this._createInputWithValue(this._inputElement.value);
-    const placeHolderClone = this._createInputWithValue(
-      this._inputElement.placeholder
+    const inputClone = this._createInputWithValue(this.element.value);
+    const placeholderClone = this._createInputWithValue(
+      this.element.placeholder
     );
-
-    const widths = {
-      inputWidth: inputClone.scrollWidth,
-      placeholderWidth: placeHolderClone.scrollWidth,
-    };
-
+    const inputWidth = inputClone.scrollWidth;
+    const placeholderWidth = placeholderClone.scrollWidth;
     inputClone.remove();
-    placeHolderClone.remove();
-
-    return widths;
+    placeholderClone.remove();
+    return { inputWidth, placeholderWidth };
   }
 
   protected _resizeToFitContent() {
     const { inputWidth, placeholderWidth } = this._getWidths();
-
-    let width: number;
-
-    if (this.cdkInputAutosizeUsePlaceHolderOnlyWhenEmpty) {
-      width = this._inputElement.value === '' ? placeholderWidth : inputWidth;
-    } else {
-      width = placeholderWidth >= inputWidth ? placeholderWidth : inputWidth;
-    }
-
-    if (this.cdkInputAutosizeMinWidth !== undefined) {
-      width = Math.max(width, this.cdkInputAutosizeMinWidth);
-    }
-
-    if (this.cdkInputAutosizeMaxWidth !== undefined) {
-      width = Math.min(width, this.cdkInputAutosizeMaxWidth);
-    }
-
-    this._elementRef.nativeElement.style.width = width + 'px';
+    this.inputWidth.set(inputWidth);
+    this.placeholderWidth.set(placeholderWidth);
+    this.empty.set(this.element.value === '');
+    const width = `${this.width()}px`;
+    if (this.element.style.width !== width) this.element.style.width = width;
   }
 }

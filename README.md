@@ -79,7 +79,7 @@ If using Bootstrap, set the directive to include borders so that the text is not
 
 ## Parameters
 
-The following parameters customize the directive.
+Bind these signal inputs in templates as usual. When accessing a directive instance in TypeScript, read an input by calling it, for example `directive.minWidth()`. To update it, change the value bound by the host template.
 
 ### \[extraWidth]
 
@@ -169,7 +169,7 @@ Example (input wrapped in an Angular Material form field component):
 </mat-form-field>
 ```
 
-### \[usePlaceholderWhenEmpty]
+### \[usePlaceHolderWhenEmpty]
 
 Sets width to placeholder width, only when value is empty.
 
@@ -178,7 +178,7 @@ Default Value: false
 Example (turn on placeholder when empty):
 
 ```
-<input autoSizeInput [usePlaceholderWhenEmpty]="true">
+<input autoSizeInput [usePlaceHolderWhenEmpty]="true">
 ```
 
 ### \[useValueProperty]
