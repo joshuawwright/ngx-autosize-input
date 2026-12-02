@@ -1,3 +1,7 @@
+## 22.3.2
+
+Updated to Angular 22.3.2
+
 ## 20.0.5
 
 Updated to Angular 20.0.5

@@ -6,7 +6,12 @@ import {
   tick,
 } from '@angular/core/testing';
 import { AutoSizeInputDirective } from './auto-size-input.directive';
-import { Component, DebugElement, Renderer2 } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DebugElement,
+  Renderer2,
+} from '@angular/core';
 import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 
@@ -23,7 +28,11 @@ describe(AutoSizeInputDirective.name, () => {
         TestComponent,
       ],
       providers: [Renderer2],
-    }).compileComponents();
+    })
+      .overrideComponent(ControlComponent, {
+        set: { changeDetection: ChangeDetectionStrategy.Eager },
+      })
+      .compileComponents();
   });
 
   describe('no control or model', () => {
